@@ -778,59 +778,109 @@
         let selectedDate = null;
         let currentUser = JSON.parse(localStorage.getItem('currentUser')) || null;
         
-        // Inicializar autenticación de Google
+        console.log('🔧 Iniciando aplicación...');
+        console.log('📍 URL actual:', window.location.href);
+        
+        // FUNCIÓN CORREGIDA - Google Auth
         function initializeGoogleAuth() {
-            google.accounts.id.initialize({
-                client_id: "996809438527-ntg6ohe66k86l4doib8r6ljkis7et5iu.apps.googleusercontent.com",
-                callback: handleCredentialResponse
-            });
+            console.log('🔄 Inicializando Google Auth...');
             
-            google.accounts.id.renderButton(
-                loginBtn,
-                { theme: "outline", size: "medium" }  // Personalización del botón
-            );
-            
-            // También ofrecer la opción de One Tap
-            google.accounts.id.prompt();
+            if (typeof google === 'undefined') {
+                console.error('❌ Google Identity Services no se cargó');
+                showAuthError('Error: Google Identity Services no se cargó. Recarga la página.');
+                return;
+            }
+
+            // VERIFICACIÓN CRÍTICA: Esperar a que google.accounts esté disponible
+            if (!google.accounts || !google.accounts.id) {
+                console.error('❌ google.accounts.id no está disponible');
+                setTimeout(initializeGoogleAuth, 100);
+                return;
+            }
+
+            try {
+                console.log('🔑 Configurando Client ID:', "996809438527-ntg6ohe66k86l4doib8r6ljkis7et5iu.apps.googleusercontent.com");
+                
+                // INICIALIZACIÓN CORREGIDA
+                google.accounts.id.initialize({
+                    client_id: "996809438527-ntg6ohe66k86l4doib8r6ljkis7et5iu.apps.googleusercontent.com",
+                    callback: handleCredentialResponse
+                });
+
+                console.log('✅ Google Auth inicializado correctamente');
+
+                // Renderizar botón de Google
+                google.accounts.id.renderButton(
+                    loginBtn,
+                    { 
+                        theme: "outline", 
+                        size: "large",
+                        type: "standard",
+                        text: "signin_with",
+                        shape: "rectangular"
+                    }
+                );
+
+                console.log('✅ Botón de Google renderizado');
+
+            } catch (error) {
+                console.error('❌ Error crítico en Google Auth:', error);
+                showAuthError('Error de configuración: ' + error.message);
+            }
         }
-        
-        // Manejar la respuesta de autenticación
+
         function handleCredentialResponse(response) {
-            // Decodificar el token JWT para obtener la información del usuario
-            const responsePayload = JSON.parse(atob(response.credential.split('.')[1]));
+            console.log('✅ Respuesta de Google recibida');
             
-            // Guardar información del usuario
-            currentUser = {
-                id: responsePayload.sub,
-                name: responsePayload.name,
-                email: responsePayload.email,
-                picture: responsePayload.picture
-            };
-            
-            localStorage.setItem('currentUser', JSON.stringify(currentUser));
-            updateUserUI();
+            try {
+                const responsePayload = JSON.parse(atob(response.credential.split('.')[1]));
+                console.log('👤 Datos usuario:', responsePayload);
+                
+                currentUser = {
+                    id: responsePayload.sub,
+                    name: responsePayload.name,
+                    email: responsePayload.email,
+                    picture: responsePayload.picture
+                };
+                
+                localStorage.setItem('currentUser', JSON.stringify(currentUser));
+                updateUserUI();
+                alert(`¡Bienvenido ${currentUser.name}!`);
+                
+            } catch (error) {
+                console.error('❌ Error procesando respuesta:', error);
+                alert('Error al iniciar sesión');
+            }
         }
-        
-        // Actualizar la interfaz de usuario según el estado de autenticación
+
+        function showAuthError(message) {
+            console.error('❌ Error Auth:', message);
+        }
+
         function updateUserUI() {
             if (currentUser) {
                 loginBtn.style.display = 'none';
                 userInfo.style.display = 'flex';
                 userAvatar.src = currentUser.picture;
                 userName.textContent = currentUser.name;
+                console.log('✅ Usuario actualizado en UI:', currentUser.name);
             } else {
                 loginBtn.style.display = 'block';
                 userInfo.style.display = 'none';
+                console.log('🔓 No hay usuario logueado');
             }
         }
-        
-        // Cerrar sesión
+
         function logout() {
             currentUser = null;
             localStorage.removeItem('currentUser');
             updateUserUI();
+            if (typeof google !== 'undefined' && google.accounts && google.accounts.id) {
+                google.accounts.id.disableAutoSelect();
+            }
+            alert('Sesión cerrada');
         }
-        
+
         // Navegación por pestañas
         tabLinks.forEach(link => {
             link.addEventListener('click', (e) => {
@@ -1474,21 +1524,69 @@
             }
             
             // Configurar eventos de autenticación
-            loginBtn.addEventListener('click', () => {
-                // Iniciar el flujo de autenticación de Google
-                google.accounts.id.prompt();
+            loginBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                // Como respaldo, si Google Auth no funciona, usar login manual
+                if (typeof google === 'undefined') {
+                    manualGoogleLogin();
+                } else {
+                    google.accounts.id.prompt();
+                }
             });
             
             logoutBtn.addEventListener('click', logout);
-        }
-        
-        // Ejecutar la inicialización cuando se carga la página
-        document.addEventListener('DOMContentLoaded', () => {
-            // Inicializar Google Auth cuando esté disponible
-            if (typeof google !== 'undefined') {
-                initializeGoogleAuth();
+
+            // Agregar botón de prueba para desarrollo
+            if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+                const testBtn = document.createElement('button');
+                testBtn.textContent = 'Modo Prueba (Desarrollo)';
+                testBtn.style.cssText = `
+                    background: #f39c12;
+                    color: white;
+                    border: none;
+                    padding: 5px 10px;
+                    border-radius: 5px;
+                    cursor: pointer;
+                    margin-left: 10px;
+                    font-size: 0.8rem;
+                `;
+                testBtn.onclick = manualGoogleLogin;
+                loginBtn.parentNode.appendChild(testBtn);
             }
-            init();
+        }
+
+        // Función alternativa de login manual (como respaldo)
+        function manualGoogleLogin() {
+            if (!currentUser) {
+                // Crear un usuario de prueba para desarrollo
+                currentUser = {
+                    id: 'test-user-123',
+                    name: 'Usuario de Prueba',
+                    email: 'test@example.com',
+                    picture: 'https://via.placeholder.com/150/3498db/ffffff?text=U'
+                };
+                
+                localStorage.setItem('currentUser', JSON.stringify(currentUser));
+                updateUserUI();
+                alert('Modo de prueba activado - Usuario de desarrollo');
+            }
+        }
+
+        // Esperar a que Google se cargue
+        function checkGoogleLoaded() {
+            if (typeof google !== 'undefined' && google.accounts && google.accounts.id) {
+                console.log('✅ Google Identity Services completamente cargado');
+                initializeGoogleAuth();
+                init();
+            } else {
+                console.log('⏳ Esperando Google Identity Services...');
+                setTimeout(checkGoogleLoaded, 100);
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            console.log('📄 DOM cargado - iniciando verificación de Google');
+            checkGoogleLoaded();
         });
     </script>
 </body>
